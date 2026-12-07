@@ -267,7 +267,8 @@ class NearbyOfflineFindingDevice(OfflineFindingDevice):
         status_byte = payload[0]
 
         pubkey_middle = mac_bytes[1:]
-        pubkey_start_ms = payload[1] << 6
+        # Only the low 2 bits are key bits; mask them so a larger value cannot overflow the byte.
+        pubkey_start_ms = (payload[1] & 0b11) << 6
         pubkey_start_ls = mac_bytes[0] & 0b00111111
         pubkey_start = (pubkey_start_ms | pubkey_start_ls).to_bytes(1, "big")
         partial_pubkey = pubkey_start + pubkey_middle
@@ -377,7 +378,8 @@ class SeparatedOfflineFindingDevice(OfflineFindingDevice, HasPublicKey):
 
         pubkey_end = payload[1:23]
         pubkey_middle = mac_bytes[1:]
-        pubkey_start_ms = payload[23] << 6
+        # Only the low 2 bits are key bits; mask them so a larger value cannot overflow the byte.
+        pubkey_start_ms = (payload[23] & 0b11) << 6
         pubkey_start_ls = mac_bytes[0] & 0b00111111
         pubkey_start = (pubkey_start_ms | pubkey_start_ls).to_bytes(1, "big")
         pubkey = pubkey_start + pubkey_middle + pubkey_end
