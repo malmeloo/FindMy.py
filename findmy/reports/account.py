@@ -980,6 +980,12 @@ class AsyncAppleAccount(BaseAppleAccount):
             "Accept": "*/*",
             "User-Agent": "akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0",
             "X-MMe-Client-Info": self._anisette.client,
+            # Since 2026-12-25 Apple answers Grand Slam `init` with ec=-20970
+            # ("Your account information was entered incorrectly") unless the
+            # request identifies a client bundle / app name.
+            # See FrizzleM/SideInstaller#260.
+            "X-Apple-I-Client-Bundle-Id": "com.findmy.py",
+            "X-Apple-Client-App-Name": "FindMy.py",
         }
 
         resp = await self._http.post(
