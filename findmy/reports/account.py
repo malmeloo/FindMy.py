@@ -66,6 +66,10 @@ srp.rfc5054_enable()
 srp.no_username_in_x()
 
 
+DEFAULT_APP_NAME = "FindMy.py"
+"""The app Grand Slam is told is signing in, when the caller does not say."""
+
+
 class _AccountInfo(TypedDict):
     account_name: str
     first_name: str
@@ -351,15 +355,27 @@ class AsyncAppleAccount(BaseAppleAccount):
         anisette: BaseAnisetteProvider,
         *,
         state_info: AccountStateMapping | None = None,
+        app_name: str = DEFAULT_APP_NAME,
     ) -> None:
         """
         Initialize the apple account.
 
         :param anisette: An instance of :meth:`AsyncAnisetteProvider`.
+        :param app_name: The program signing in, as Grand Slam is told it. Apple refuses a
+            sign-in that names none, and accepts any name, so pass your own program's.
+
+            It is not persisted with the account: it describes the program running now, so
+            pass it to :meth:`from_json` as well.
+        :raises ValueError: If `app_name` is empty.
         """
         super().__init__()
 
+        if not app_name:
+            msg = "app_name must not be empty: Apple treats an empty name as no name at all."
+            raise ValueError(msg)
+
         self._anisette: BaseAnisetteProvider = anisette
+        self._app_name: str = app_name
         self._uid: str = state_info["ids"]["uid"] if state_info else str(uuid.uuid4())
         self._devid: str = state_info["ids"]["devid"] if state_info else str(uuid.uuid4())
 
@@ -462,13 +478,14 @@ class AsyncAppleAccount(BaseAppleAccount):
         /,
         *,
         anisette_libs_path: str | Path | None = None,
+        app_name: str = DEFAULT_APP_NAME,
     ) -> AsyncAppleAccount:
         val = util.files.read_data_json(val)
         assert val["type"] == "account"
 
         try:
             ani_provider = get_provider_from_mapping(val["anisette"], libs_path=anisette_libs_path)
-            return cls(ani_provider, state_info=val)
+            return cls(ani_provider, state_info=val, app_name=app_name)
         except KeyError as e:
             msg = f"Failed to restore account data: {e}"
             raise ValueError(msg) from None
@@ -967,10 +984,14 @@ class AsyncAppleAccount(BaseAppleAccount):
                 "Version": "1.0.1",
             },
             "Request": {
-                "cpd": await self._anisette.get_cpd(
-                    self._uid,
-                    self._devid,
-                ),
+                "cpd": {
+                    **await self._anisette.get_cpd(self._uid, self._devid),
+                    # Since 2026-12-25 Apple answers `init` with ec=-20970 ("Your account
+                    # information was entered incorrectly") when the request does not name the
+                    # app it comes from, without looking at the account. Any name will do.
+                    # See FrizzleM/SideInstaller#260.
+                    "capp": self._app_name,
+                },
                 **parameters,
             },
         }
@@ -980,12 +1001,6 @@ class AsyncAppleAccount(BaseAppleAccount):
             "Accept": "*/*",
             "User-Agent": "akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0",
             "X-MMe-Client-Info": self._anisette.client,
-            # Since 2026-12-25 Apple answers Grand Slam `init` with ec=-20970
-            # ("Your account information was entered incorrectly") unless the
-            # request identifies a client bundle / app name.
-            # See FrizzleM/SideInstaller#260.
-            "X-Apple-I-Client-Bundle-Id": "com.findmy.py",
-            "X-Apple-Client-App-Name": "FindMy.py",
         }
 
         resp = await self._http.post(
@@ -1020,9 +1035,14 @@ class AppleAccount(BaseAppleAccount):
         anisette: BaseAnisetteProvider,
         *,
         state_info: AccountStateMapping | None = None,
+        app_name: str = DEFAULT_APP_NAME,
     ) -> None:
         """See :meth:`AsyncAppleAccount.__init__`."""
-        self._asyncacc = AsyncAppleAccount(anisette=anisette, state_info=state_info)
+        self._asyncacc = AsyncAppleAccount(
+            anisette=anisette,
+            state_info=state_info,
+            app_name=app_name,
+        )
 
         try:
             self._evt_loop = asyncio.get_running_loop()
@@ -1073,11 +1093,12 @@ class AppleAccount(BaseAppleAccount):
         /,
         *,
         anisette_libs_path: str | Path | None = None,
+        app_name: str = DEFAULT_APP_NAME,
     ) -> AppleAccount:
         val = util.files.read_data_json(val)
         try:
             ani_provider = get_provider_from_mapping(val["anisette"], libs_path=anisette_libs_path)
-            return cls(ani_provider, state_info=val)
+            return cls(ani_provider, state_info=val, app_name=app_name)
         except KeyError as e:
             msg = f"Failed to restore account data: {e}"
             raise ValueError(msg) from None
